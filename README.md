@@ -37,11 +37,14 @@ Then:
    Tailscale admin console > Access controls, replacing what is there, and save. Do this before the
    phone connects: in userspace mode, every device in the tailnet can otherwise reach every service
    on the Mac, including ones that only listen on `127.0.0.1`.
-2. **Pair the phone.** `heeler-kit pair` shows a code in herdr. Scan it in the Heeler app. If a phone is
-   already paired it says so instead (`--force` shows a code for another device).
-3. **Add the tailnet in Heeler.** Settings > Overlay Networks > Add Network > Tailscale, sign in with
-   the same account. Edit the Host > More Options > Network: your tailnet > Choose from Tailnet > your
-   Mac, port 22. The Host's User must be your Mac login name exactly (`heeler-kit status` prints it).
+2. **Add the tailnet in Heeler.** Settings > Overlay Networks > Add Network > Tailscale, sign in with
+   the same account. Each phone or iPad joins on its own.
+3. **Pair the phone.** `heeler-kit pair` shows a code in herdr. Scan it in the Heeler app. The code
+   carries only your Mac's tailnet address, so the phone pairs over Tailscale, never the local network
+   (to pair over the local network instead, tick a local address in the popup). If a phone is already
+   paired it says so instead (`--force` shows a code for another device). Then edit the Host > More
+   Options > Network: your tailnet > Choose from Tailnet > your Mac, port 22. The Host's User must be
+   your Mac login name exactly (`heeler-kit status` prints it).
 4. **Turn off SSH passwords.** `heeler-kit harden-ssh` prints two `sudo` lines; run them.
 5. **Test** with the phone's Wi-Fi off.
 

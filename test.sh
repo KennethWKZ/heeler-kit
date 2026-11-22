@@ -94,6 +94,22 @@ else
   echo "skip pair tests: no phone registered on this Mac"
 fi
 
+# pair.json: the tailnet address goes first, everything else in the file stays (temp config dir, never the live one).
+cfg=$(mktemp -d)
+pc() { HEELER_KIT_PLUGIN_CFG="$cfg" $KIT __pair_config "$@"; }
+t "pair.json created with the tailnet address" "pc 100.100.1.2 && jq -e '. == {addresses: [\"100.100.1.2\"]}' '$cfg/pair.json'"
+t "pair.json is private (600)" "[ \"\$(stat -f %Lp '$cfg/pair.json')\" = 600 ]"
+printf '{"ssh_port": 2222, "addresses": ["host.example", "100.100.1.2"], "launcher": "/usr/local/bin/herdr"}' > "$cfg/pair.json"
+t "address moved first, other keys and addresses kept" "pc 100.100.1.2 && jq -e '.addresses == [\"100.100.1.2\", \"host.example\"] and .ssh_port == 2222 and .launcher == \"/usr/local/bin/herdr\"' '$cfg/pair.json'"
+t "second run changes nothing" "a=\$(cat '$cfg/pair.json'); pc 100.100.1.2 && [ \"\$(cat '$cfg/pair.json')\" = \"\$a\" ]"
+printf '{"addresses": ["100.90.0.9"]}' > "$cfg/pair.json"
+t "an older tailnet address is kept and named" "pc 100.100.1.2 | grep -q 'also lists 100.90.0.9' && jq -e '.addresses == [\"100.100.1.2\", \"100.90.0.9\"]' '$cfg/pair.json'"
+printf 'not json' > "$cfg/pair.json"
+t "invalid pair.json left alone" "! pc 100.100.1.2 && [ \"\$(cat '$cfg/pair.json')\" = 'not json' ]"
+printf '{"addresses": "100.100.1.2"}' > "$cfg/pair.json"
+t "addresses not a list: left alone" "! pc 100.100.1.2 && jq -e '.addresses == \"100.100.1.2\"' '$cfg/pair.json'"
+rm -rf "$cfg"
+
 # Fresh install path, isolated.
 export HEELER_KIT_LABEL=dev.heeler.tailscaled.kittest
 export HEELER_KIT_STATE="${TMPDIR:-/tmp}/heeler-kittest-$$"

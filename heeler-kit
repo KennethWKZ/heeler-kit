@@ -16,6 +16,8 @@
 #   pair [--force]             Show the pairing code in herdr, to scan with the Heeler app. When a phone
 #                              is already paired (registered with the plugin, or an SSH session open now)
 #                              it says so instead; --force shows a code anyway, for another device.
+#                              The code carries only this Mac's tailnet address (written to the plugin's
+#                              pair.json), so the device joins Tailscale in Heeler before scanning.
 #   harden-ssh                 Check or print the sudo lines that turn off SSH password logins.
 #   uninstall [--keep-plugin] [--purge]
 #                              Remove the Heeler plugin (unless --keep-plugin: Heeler then still works
@@ -25,7 +27,7 @@
 #
 # Exit codes: 0 done, 1 error, 3 waiting for you (sign in, start herdr, turn on Remote Login).
 # Env: HEELER_REF (plugin commit); for tests: HEELER_KIT_LABEL, HEELER_KIT_STATE, HEELER_KIT_LSOF_FILE,
-#      HEELER_KIT_SSH_ALLOWED.
+#      HEELER_KIT_SSH_ALLOWED, HEELER_KIT_PLUGIN_CFG (the plugin's config dir).
 
 # No pipefail on purpose: `cmd | grep -q` and `cmd | head -1` stop reading early, the writer gets
 # SIGPIPE, and pipefail would count that as a failure. Steps that matter are checked explicitly.
@@ -33,7 +35,7 @@ set -eu
 
 # Follows the release tags (vX.Y.Z): bump it in the commit you tag. test.sh fails when it is behind the newest
 # tag, or differs from a tag on the commit it tests.
-KIT_VERSION="1.0.5"
+KIT_VERSION="1.0.6"
 # Heeler herdr plugin 0.10.0 (branch `plugin` on 2026-11-15). Move only after testing a newer one.
 HEELER_REF="${HEELER_REF:-b75384ffef59d9efa8559c3ef57ea12eb0a03910}"
 LABEL="${HEELER_KIT_LABEL:-dev.heeler.tailscaled}"
@@ -103,10 +105,45 @@ plugin_commit() {
 #               from tailscaled's side and named after the tailnet peers with recent traffic.
 
 heeler_cfg_dir() {
-  local d
+  local d="${HEELER_KIT_PLUGIN_CFG:-}"
+  [ -n "$d" ] && { printf '%s\n' "$d"; return; }
   d=$(herdr plugin config-dir heeler 2>/dev/null || true)
   [ -n "$d" ] || d="$HOME/.config/herdr/plugins/config/heeler"
   printf '%s\n' "$d"
+}
+
+# Put this Mac's tailnet address ($1) first in the plugin's pair.json `addresses`. Userspace mode gives the
+# Mac no tailnet interface, so the pairing popup can't find that address itself and would offer only
+# local-network ones. Once pair.json lists an address, the popup ticks only the listed addresses and leaves
+# the local ones unticked, so the code carries the tailnet address alone. Other keys and addresses are kept.
+# A pair.json that isn't a JSON object with an address list is left alone (the plugin warns about it too).
+# Returns 1 when it left the file alone.
+pair_config_add() {
+  local ip="$1" dir f cur new stale tmp
+  dir=$(heeler_cfg_dir); f="$dir/pair.json"
+  if [ -f "$f" ]; then
+    if ! jq -e 'type == "object" and ((.addresses // []) | type == "array")' "$f" >/dev/null 2>&1; then
+      bad "$f isn't a JSON object with an address list: left as is, so the code may carry only local addresses"
+      return 1
+    fi
+    cur=$(jq -c . "$f")
+  else
+    cur='{}'
+  fi
+  new=$(printf '%s' "$cur" | jq -c --arg ip "$ip" '.addresses = ([$ip] + ((.addresses // []) - [$ip]))')
+  if [ "$new" != "$cur" ]; then
+    mkdir -p "$dir"
+    tmp="$f.tmp-$$"
+    if ! { printf '%s' "$new" | jq . > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$f"; }; then
+      rm -f "$tmp"; die "couldn't write $f"
+    fi
+  fi
+  ok "pairing code carries this Mac's tailnet address $ip ($f)"
+  # Another 100.64.0.0/10 address there is likely this Mac's address from an earlier sign-in, now dead.
+  stale=$(printf '%s' "$new" | jq -r --arg ip "$ip" '.addresses[] | select(. != $ip)' |
+    awk -F. '$1 == 100 && $2 >= 64 && $2 <= 127' | tr '\n' ' ')
+  [ -z "$stale" ] || todo "pair.json also lists ${stale% }: a tailnet address from an earlier sign-in? Remove it if so"
+  return 0
 }
 
 registered_count() {
@@ -487,6 +524,18 @@ cmd_pair() {
     return 0
   fi
   rm -f "$seen"
+  local ip=""
+  [ "$(backend)" = Running ] && ip=$(ts ip -4 2>/dev/null | head -1)
+  if [ -z "$ip" ]; then
+    todo "not signed in to the tailnet: the code carries only local addresses (heeler-kit install first)"
+  elif pair_config_add "$ip"; then
+    herdr plugin action invoke heeler.pair >/dev/null
+    say "The pairing code is showing in your herdr window, with only $ip ticked: the device pairs over Tailscale."
+    say "So first join it to your tailnet: in Heeler, Settings > Overlay Networks > Add Network > Tailscale, same"
+    say "account. Then scan the code, and edit the Host > More Options > Network: your tailnet > Choose from Tailnet >"
+    say "this Mac, port 22, User $(id -un). To pair over the local network instead, tick a local address in the popup."
+    return 0
+  fi
   herdr plugin action invoke heeler.pair >/dev/null
   say "The pairing code is showing in your herdr window. Scan it with the Heeler app."
   say "Then in Heeler: edit the Host > More Options > Network: your tailnet > Choose from Tailnet > this Mac, port 22."
@@ -551,6 +600,7 @@ case "${1:-help}" in
   uninstall) shift; cmd_uninstall "$@" ;;
   __live) live_sessions ;;
   __access) remote_login_access_line ;;
+  __pair_config) need_basics; [ -n "${2:-}" ] || die "__pair_config needs an address"; pair_config_add "$2" ;;
   version|--version) say "heeler-kit $KIT_VERSION (Heeler plugin ${HEELER_REF:0:7})" ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;

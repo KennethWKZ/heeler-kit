@@ -24,12 +24,17 @@ the parts only they can do, and confirm each one landed with `heeler-kit status`
    controls, replacing what is there. It allows tcp:22 to this Mac and nothing else; its `tests` block makes the
    save fail if a local service would be reachable. This step comes before the phone connects over the tailnet,
    because userspace mode exposes services bound to 127.0.0.1 (proxies, databases) to every tailnet device.
-4. `heeler-kit pair`. On a Mac where a phone is already paired (registered with the plugin, or an SSH session
-   open now) it says so and shows no code; that step is done. Otherwise the code shows in their herdr window and
-   they scan it in the Heeler app. `--force` shows a code for another device.
-5. In Heeler, the person: Settings > Overlay Networks > Add Network > Tailscale, same account; then edit the
-   Host > More Options > Network: that tailnet > Choose from Tailnet > this Mac, port 22. Done when it connects
-   with the phone's Wi-Fi off.
+4. In Heeler, the person: Settings > Overlay Networks > Add Network > Tailscale, same account. Each phone or iPad
+   joins on its own; done when `heeler-kit status` (or `tailscale status`) lists a new iOS peer. This comes before
+   pairing: the code carries only the tailnet address.
+5. `heeler-kit pair`. On a Mac where a phone is already paired (registered with the plugin, or an SSH session
+   open now) it says so and shows no code; that step is done. Otherwise it writes this Mac's tailnet address into
+   the plugin's `pair.json` (the popup can't see it: userspace mode has no tailnet interface) and the code shows
+   in their herdr window with only that address ticked; they scan it in the Heeler app. `--force` shows a code for
+   another device. To pair over the local network instead, they tick a local address in the popup. Then they edit
+   the Host > More Options > Network: that tailnet > Choose from Tailnet > this Mac, port 22. Done when it
+   connects with the phone's Wi-Fi off in Settings (Control Center only disconnects for a while); a tailnet
+   session whose path shows a public address, not 192.168.x, proves it.
 6. `heeler-kit harden-ssh`. If SSH still takes passwords, it prints two sudo lines: the person runs them in their
    own terminal tab. Done when `heeler-kit status` shows `SSH password logins off`.
 
