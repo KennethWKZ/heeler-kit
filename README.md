@@ -66,9 +66,11 @@ Every command is safe to run again.
 
 ## Working from the phone
 
-- **Approve permission prompts in the terminal view.** When Claude Code asks "Do you want to proceed?", switch
-  to Heeler's terminal view and press Enter. The chat box can't answer it: herdr refuses `agent.prompt` while
-  an agent waits on a dialog (`agent_blocked`), so nothing reaches the prompt. A raw Enter key approves it.
+- **Approve permission prompts with the Blocked card in the Chat view.** When Claude Code asks "Do you want to
+  proceed?", Heeler's Chat view shows it as a Blocked card: tap the answer there, and Heeler sends that key into
+  the terminal. A card shows only when the agent reports its status. If there is no card, or the tap gets no
+  response, switch to Heeler's terminal view and press Enter. Don't type `1` in the chat box: herdr refuses
+  `agent.prompt` while an agent waits on a dialog (`agent_blocked`), so nothing reaches the prompt.
 - **Short `!` lines instead of long ones.** Copying a long command on a phone is fiddly. Optional:
   `bash install.sh --with-ok` installs `ok` in `~/.local/bin` (it won't replace an `ok` it didn't install).
   A script, or your agent, saves a command with `ok --save '<command>'`, which prints

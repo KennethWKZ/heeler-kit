@@ -71,10 +71,12 @@ only, so check them with `herdr pane read`, not the transcript file.
 
 ## When the person is on the phone
 
-- **A permission dialog waits on them:** tell them to switch to Heeler's terminal view and press Enter. The chat
-  box can't answer it: `agent.prompt` to a blocked agent returns `agent_blocked` and sends nothing. Tested
-  2026-11-21 in a throwaway herdr tab: `herdr agent prompt <agent> "1"` was refused, and `herdr agent send-keys
-  <agent> enter` approved the dialog and the command ran. An `ask` rule prompts even in bypass mode.
+- **A permission dialog waits on them:** tell them to tap the answer on the **Blocked card** in Heeler's Chat
+  view. Heeler shows one for Claude Code's permission dialogs and questions, and a tap sends the answer key into
+  the terminal, once only. A card shows only when the agent reports its status; with no card (status Unknown), or
+  if the tap gets no response, the fallback is Heeler's terminal view and Enter. Typing `1` in the chat box doesn't
+  work: `agent.prompt` to a blocked agent returns `agent_blocked` and sends nothing, while `herdr agent send-keys
+  <agent> enter` (a raw key, as the terminal view sends) approves it. An `ask` rule prompts even in bypass mode.
 - **A command for them to run with `!`:** keep it short. If `ok` is installed (`command -v ok`; `bash install.sh
   --with-ok` puts it in `~/.local/bin`), save the command with `ok --save '<command>'` (one line, starting with
   `cd <repo root> &&`) and give them the line it prints (`! ok <id>  # <command>`), exactly; when a repo's script
