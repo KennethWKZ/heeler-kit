@@ -87,11 +87,12 @@ Every command is safe to run again.
   the line it gives you. The sign-in link is long and wraps over several lines in the phone's narrow view:
   long-press to copy all of it, or use a wrapper that prints it as one short link.
 - Optional: `bash install.sh --with-next-steps` also installs the next-steps plugin for Claude Code from
-  GitHub at a tested release (`KennethWKZ/next-steps#v1.0.3`, MIT; needs internet access and jq). After
+  GitHub at a tested release (`KennethWKZ/next-steps#v1.0.4`, MIT; needs internet access and jq). After
   each answer it suggests up to three next prompts and shows them as one block in the transcript (a
   header, then each suggestion on its own line, wrapped under its own text even in the phone's narrow
-  view), so you can read and copy them on the phone. Pick from Heeler by sending just numbers: `3`,
-  `1,2`, or `9` for all. The list survives `/reload-plugins`, so a number sent right after a reload
+  view), so you can read and copy them in Heeler's terminal view. Heeler's Chat doesn't show that block:
+  send `/next` from Chat to see the numbers and short labels there. Pick from Heeler by sending just
+  numbers: `3`, `1,2`, `9` for all, or `0` to hide the list. The list survives `/reload-plugins`, so a number sent right after a reload
   still picks from it. It turns off any other next-steps copy (such as `next-steps@claude-community`)
   and removes the copy older kits installed from the zip; needs a recent Claude Code.
 - If you use Claude Code, `install.sh` also adds a `heeler-remote` skill: ask Claude to set up or check
