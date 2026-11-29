@@ -87,7 +87,7 @@ Every command is safe to run again.
   the line it gives you. The sign-in link is long and wraps over several lines in the phone's narrow view:
   long-press to copy all of it, or use a wrapper that prints it as one short link.
 - Optional: `bash install.sh --with-next-steps` also installs the next-steps plugin for Claude Code from
-  GitHub at a tested release (`KennethWKZ/next-steps#v1.0.2`, MIT; needs internet access and jq). After
+  GitHub at a tested release (`KennethWKZ/next-steps#v1.0.3`, MIT; needs internet access and jq). After
   each answer it suggests up to three next prompts and shows them as one block in the transcript (a
   header, then each suggestion on its own line, wrapped under its own text even in the phone's narrow
   view), so you can read and copy them on the phone. Pick from Heeler by sending just numbers: `3`,
