@@ -7,7 +7,7 @@
 # 127.0.0.1. So the tailnet policy must allow SSH (tcp:22) only; `heeler-kit policy` prints one.
 #
 # Commands (each one is safe to run again):
-#   install [--hostname NAME]  Tailscale + LaunchAgent + sign-in, then the pinned Heeler herdr plugin.
+#   install [--hostname NAME]  Tailscale + LaunchAgent + sign-in, then the Heeler herdr plugin (latest on its `plugin` branch).
 #                              Stops after printing the sign-in link; run it again once signed in.
 #                              NAME defaults to <user>-mac on first sign-in; later runs keep the name
 #                              unless --hostname is given.
@@ -26,8 +26,9 @@
 #                              the Homebrew formula.
 #
 # Exit codes: 0 done, 1 error, 3 waiting for you (sign in, start herdr, turn on Remote Login).
-# Env: HEELER_REF (plugin commit); for tests: HEELER_KIT_LABEL, HEELER_KIT_STATE, HEELER_KIT_LSOF_FILE,
-#      HEELER_KIT_SSH_ALLOWED, HEELER_KIT_PLUGIN_CFG (the plugin's config dir).
+# Env: HEELER_REF (plugin branch or commit, default `plugin`); for tests: HEELER_KIT_LABEL, HEELER_KIT_STATE,
+#      HEELER_KIT_LSOF_FILE, HEELER_KIT_SSH_ALLOWED, HEELER_KIT_PLUGIN_CFG (the plugin's config dir),
+#      HEELER_KIT_PLUGINS (herdr's plugins.json), HEELER_KIT_PLUGIN_TIP (the commit to treat as latest; empty = offline).
 
 # No pipefail on purpose: `cmd | grep -q` and `cmd | head -1` stop reading early, the writer gets
 # SIGPIPE, and pipefail would count that as a failure. Steps that matter are checked explicitly.
@@ -35,9 +36,12 @@ set -eu
 
 # Follows the release tags (vX.Y.Z): bump it in the commit you tag. test.sh fails when it is behind the newest
 # tag, or differs from a tag on the commit it tests.
-KIT_VERSION="1.0.7"
-# Heeler herdr plugin 0.10.0 (branch `plugin` on 2026-11-15). Move only after testing a newer one.
-HEELER_REF="${HEELER_REF:-b75384ffef59d9efa8559c3ef57ea12eb0a03910}"
+KIT_VERSION="1.0.8"
+# The Heeler herdr plugin follows its `plugin` branch: the Heeler app reinstalls the plugin from that branch over SSH
+# when the Mac's copy is older than the app expects, so a pinned older commit would only be undone (2026-12-02).
+# HEELER_REF may name another branch or a full commit, for testing one.
+HEELER_REF="${HEELER_REF:-plugin}"
+HEELER_REPO_URL="https://github.com/ZingerLittleBee/Heeler.git"
 LABEL="${HEELER_KIT_LABEL:-dev.heeler.tailscaled}"
 STATE_DIR="${HEELER_KIT_STATE:-$HOME/.local/share/heeler-tailscale}"
 SOCK="$STATE_DIR/tailscaled.socket"
@@ -47,7 +51,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 if [ "$LABEL" = dev.heeler.tailscaled ]; then DAEMON_LOG="$HOME/Library/Logs/heeler-tailscaled.log"
 else DAEMON_LOG="$HOME/Library/Logs/$LABEL.log"; fi
 DROPIN="/etc/ssh/sshd_config.d/100-key-only.conf"
-HERDR_PLUGINS="$HOME/.config/herdr/plugins.json"
+HERDR_PLUGINS="${HEELER_KIT_PLUGINS:-$HOME/.config/herdr/plugins.json}"
 MIN_HERDR="0.7.5"
 MIN_NODE="20.0.0"
 WAIT=3
@@ -94,6 +98,24 @@ herdr_server_up() {
 plugin_commit() {
   [ -f "$HERDR_PLUGINS" ] || return 0
   jq -r '.[] | select(.plugin_id == "heeler") | .source.resolved_commit // empty' "$HERDR_PLUGINS" 2>/dev/null || true
+}
+# The commit HEELER_REF names now: itself when it is a full commit, else the branch tip on GitHub (git ls-remote,
+# given up after ~10 s of no data). Empty when GitHub can't be reached. HEELER_KIT_PLUGIN_TIP (tests) replaces the lookup.
+plugin_tip() {
+  if [ -n "${HEELER_KIT_PLUGIN_TIP+set}" ]; then printf '%s' "$HEELER_KIT_PLUGIN_TIP"; return; fi
+  case "$HEELER_REF" in *[!0-9a-f]*|'') ;; *) [ ${#HEELER_REF} -eq 40 ] && { printf '%s' "$HEELER_REF"; return; } ;; esac
+  GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=10 GIT_TERMINAL_PROMPT=0 \
+    git ls-remote "$HEELER_REPO_URL" "refs/heads/$HEELER_REF" 2>/dev/null | awk 'NR == 1 { print $1 }' || true
+}
+# One status line for the installed plugin against the latest commit on HEELER_REF.
+plugin_line() {
+  local pc tip
+  pc=$(plugin_commit)
+  if [ -z "$pc" ]; then todo "Heeler plugin not installed (heeler-kit install)"; return 0; fi
+  tip=$(plugin_tip)
+  if [ -z "$tip" ]; then todo "Heeler plugin at ${pc:0:7} (couldn't reach GitHub to compare with the latest on $HEELER_REF)"
+  elif [ "$pc" = "$tip" ]; then ok "Heeler plugin at ${pc:0:7} (latest on $HEELER_REF)"
+  else bad "Heeler plugin at ${pc:0:7}, not the latest on $HEELER_REF (${tip:0:7}): heeler-kit install"; fi
 }
 
 # ---------- paired-device detection ----------
@@ -340,17 +362,22 @@ ensure_login() {
 }
 
 ensure_plugin() {
-  local have
-  have=$(plugin_commit)
-  if [ "$have" = "$HEELER_REF" ]; then ok "Heeler herdr plugin at ${HEELER_REF:0:7}"; return 1; fi
-  [ -n "$have" ] && say "  Heeler plugin is at ${have:0:7}; moving it to the tested ${HEELER_REF:0:7}"
-  say "Installing the Heeler herdr plugin (pinned ${HEELER_REF:0:7}; runs npm ci)"
+  local have tip now
+  have=$(plugin_commit); tip=$(plugin_tip)
+  if [ -n "$have" ] && [ "$have" = "$tip" ]; then ok "Heeler herdr plugin at ${have:0:7} (latest on $HEELER_REF)"; return 1; fi
+  if [ -n "$have" ] && [ -z "$tip" ]; then
+    todo "Heeler herdr plugin at ${have:0:7}; couldn't reach GitHub to check for a newer one, so it stays"; return 1
+  fi
+  [ -n "$have" ] && say "  Heeler plugin is at ${have:0:7}; moving it to the latest on $HEELER_REF (${tip:0:7})"
+  say "Installing the Heeler herdr plugin (latest on $HEELER_REF; runs npm ci)"
   local log="$STATE_DIR/plugin-install.log"
   if ! herdr plugin install ZingerLittleBee/Heeler --ref "$HEELER_REF" --yes >"$log" 2>&1; then
     tail -20 "$log" >&2; die "Heeler plugin install failed; full output: $log"
   fi
-  [ "$(plugin_commit)" = "$HEELER_REF" ] || die "Heeler plugin didn't install at $HEELER_REF; see $log"
-  ok "Heeler herdr plugin at ${HEELER_REF:0:7}"
+  now=$(plugin_commit)
+  [ -n "$now" ] || die "Heeler plugin didn't install; see $log"
+  [ -z "$tip" ] || [ "$now" = "$tip" ] || die "Heeler plugin installed at ${now:0:7}, not the latest on $HEELER_REF (${tip:0:7}); see $log"
+  ok "Heeler herdr plugin at ${now:0:7} (latest on $HEELER_REF)"
   return 0
 }
 
@@ -447,10 +474,7 @@ cmd_status() {
     fi
   fi
   if herdr_server_up; then ok "herdr server running"; else todo "herdr server not running"; fi
-  pc=$(plugin_commit)
-  if [ "$pc" = "$HEELER_REF" ]; then ok "Heeler plugin at ${pc:0:7} (tested pin)"
-  elif [ -n "$pc" ]; then bad "Heeler plugin at ${pc:0:7}, not the tested ${HEELER_REF:0:7}: heeler-kit install"
-  else todo "Heeler plugin not installed"; fi
+  plugin_line
   paired_lines || true
 }
 
@@ -600,8 +624,9 @@ case "${1:-help}" in
   uninstall) shift; cmd_uninstall "$@" ;;
   __live) live_sessions ;;
   __access) remote_login_access_line ;;
+  __plugin) plugin_line ;;
   __pair_config) need_basics; [ -n "${2:-}" ] || die "__pair_config needs an address"; pair_config_add "$2" ;;
-  version|--version) say "heeler-kit $KIT_VERSION (Heeler plugin ${HEELER_REF:0:7})" ;;
+  version|--version) say "heeler-kit $KIT_VERSION (Heeler plugin: latest on $HEELER_REF)" ;;
   help|-h|--help) usage ;;
   *) usage; exit 1 ;;
 esac

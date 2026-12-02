@@ -42,8 +42,9 @@ the parts only they can do, and confirm each one landed with `heeler-kit status`
 
 - Sudo, passwords and anything in `~/.ssh` belong to the person: hand them the line, then verify with `status`.
 - The only routes in are the tailnet (or the local network). Keep port 22 closed on routers and firewalls.
-- The Heeler plugin stays on the commit pinned in `heeler-kit` (`heeler-kit version`). A newer one goes on only
-  after the person has tested it and the pin in the script moves.
+- The Heeler plugin follows its `plugin` branch (`heeler-kit version`). The Heeler app reinstalls it from that branch
+  over SSH when the Mac's copy is older than the app, so don't pin an older commit. `heeler-kit status` flags a Mac
+  that's behind; `heeler-kit install` moves it to the latest.
 
 ## What the phone sends
 

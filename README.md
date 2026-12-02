@@ -54,7 +54,7 @@ Every command is safe to run again.
 ## Good to know
 
 - The Mac is reachable only while you are logged in and it is awake.
-- The Heeler plugin is pinned to a tested commit (`heeler-kit version`).
+- The Heeler plugin follows its `plugin` branch, like the Heeler app expects: `heeler-kit install` puts on the latest, and `status` flags a Mac that is behind. (The app also reinstalls it from that branch over SSH when it is older than the app.)
 - Remove it with `heeler-kit uninstall` (`--purge` also signs the Mac out of Tailscale and removes it).
   The phone's key stays in `~/.ssh/authorized_keys` until you delete that line.
 - What you send from Heeler reaches the agent through herdr's `agent.prompt`, which pastes the text

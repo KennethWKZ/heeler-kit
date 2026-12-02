@@ -45,6 +45,21 @@ t "access: me missing warns" "HEELER_KIT_SSH_ALLOWED='otheruser' $KIT __access |
 t "access: nobody allowed warns" "HEELER_KIT_SSH_ALLOWED='' $KIT __access | grep -q \"doesn't allow $me\""
 t "access: live lookup completes" "$KIT __access | grep -Eq '\[ok\]|\[!!\]'"
 
+# Heeler plugin line against the latest commit on its branch, with plugins.json and the branch tip faked.
+pj=$(mktemp); a=1111111111111111111111111111111111111111; b=2222222222222222222222222222222222222222
+printf '[{"plugin_id":"heeler","source":{"requested_ref":"plugin","resolved_commit":"%s"}}]' "$a" > "$pj"
+t "plugin: latest is ok" "HEELER_KIT_PLUGINS='$pj' HEELER_KIT_PLUGIN_TIP='$a' $KIT __plugin | grep -q '\[ok\].*1111111 (latest on plugin)'"
+t "plugin: behind is flagged with the fix" "HEELER_KIT_PLUGINS='$pj' HEELER_KIT_PLUGIN_TIP='$b' $KIT __plugin | grep -q '\[!!\].*1111111, not the latest on plugin (2222222): heeler-kit install'"
+t "plugin: offline says so without failing" "HEELER_KIT_PLUGINS='$pj' HEELER_KIT_PLUGIN_TIP='' $KIT __plugin | grep -q '\[--\].*1111111 (couldn.t reach GitHub'"
+t "plugin: not installed" "HEELER_KIT_PLUGINS=/nonexistent HEELER_KIT_PLUGIN_TIP='$a' $KIT __plugin | grep -q '\[--\] *Heeler plugin not installed'"
+t "plugin: a full commit in HEELER_REF is its own tip (no network)" "HEELER_KIT_PLUGINS='$pj' HEELER_REF='$a' $KIT __plugin | grep -q '\[ok\].*(latest on $a)'"
+rm -f "$pj"
+if git ls-remote --exit-code https://github.com/ZingerLittleBee/Heeler.git refs/heads/plugin >/dev/null 2>&1; then
+  t "plugin: live branch tip lookup returns a commit" "$KIT __plugin | grep -Eq '\[(ok|!!)\] *Heeler plugin at [0-9a-f]{7}|not installed'"
+else
+  echo "skip live plugin tip test: GitHub unreachable"
+fi
+
 live_running=$(launchctl print "gui/$(id -u)/dev.heeler.tailscaled" 2>/dev/null | awk '$1 == "state" { print $3; exit }')
 if $KIT status 2>/dev/null | grep -q 'tailnet .*online='; then
   pol=$(mktemp)
