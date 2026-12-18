@@ -145,6 +145,9 @@ pid_before=$(launchctl print "gui/$(id -u)/$HEELER_KIT_LABEL" | awk '$1 == "pid"
 out3=$(HEELER_KIT_DAEMON_VERSION=0.0.1 $KIT install --hostname kittest-node 2>&1)
 pid_after=$(launchctl print "gui/$(id -u)/$HEELER_KIT_LABEL" | awk '$1 == "pid" { print $3; exit }')
 t "install restarts a tailscaled that isn't the installed version" "printf '%s' \"\$out3\" | grep -q 'tailscaled is running 0.0.1' && [ -n '$pid_after' ] && [ '$pid_before' != '$pid_after' ]"
+# shellcheck disable=SC2034  # read inside t's condition string, which t evals
+out4=$(HEELER_KIT_DAEMON_VERSION=0.0.1 PATH="/usr/bin:/bin:$(dirname "$(command -v brew)")" $KIT install --hostname kittest-node 2>&1)
+t "install restarts a stale tailscaled even when its other checks fail" "printf '%s' \"\$out4\" | grep -q 'tailscaled is running 0.0.1' && printf '%s' \"\$out4\" | grep -q 'herdr not found'"
 t "second run reuses the same link" "[ \"\$(printf '%s' \"\$out\" | grep -o 'https://login[^ ]*')\" = \"\$(printf '%s' \"\$out2\" | grep -o 'https://login[^ ]*')\" ]"
 $KIT uninstall --keep-plugin >/dev/null 2>&1
 t "uninstall removes the test LaunchAgent" "! launchctl print gui/$(id -u)/$HEELER_KIT_LABEL"

@@ -37,7 +37,7 @@ set -eu
 
 # Follows the release tags (vX.Y.Z): bump it in the commit you tag. test.sh fails when it is behind the newest
 # tag, or differs from a tag on the commit it tests.
-KIT_VERSION="1.0.9"
+KIT_VERSION="1.0.10"
 # The Heeler herdr plugin follows its `plugin` branch: the Heeler app reinstalls the plugin from that branch over SSH
 # when the Mac's copy is older than the app expects, so a pinned older commit would only be undone (2026-12-02).
 # HEELER_REF may name another branch or a full commit, for testing one.
@@ -336,7 +336,10 @@ restart_stale_daemon() {
   [ -n "$stale" ] || return 0
   want=${stale#* }
   say "  tailscaled is running ${stale% *}, the installed one is $want: restarting it"
-  launchctl kickstart -k "gui/$(id -u)/$LABEL" || die "couldn't restart $LABEL"
+  # kickstart -k isn't enough: launchd keeps the old binary's code identity and refuses the new one
+  # ("Unable to get updated LWCR"); loading the agent again records the new one.
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; sleep 1
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "couldn't load $LABEL again"
   while [ "$(running_version)" != "$want" ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
   [ "$(running_version)" = "$want" ] || die "tailscaled didn't come back on $want; see $DAEMON_LOG"
 }
@@ -460,6 +463,7 @@ cmd_install() {
     esac
   done
   need_basics
+  if ts_installed && agent_loaded && [ -S "$SOCK" ]; then restart_stale_daemon; fi
   check_prereqs || { next "fix the [!!] lines above, then run heeler-kit install again"; exit $WAIT; }
   say "Tailscale (userspace)"
   ensure_tailscale
