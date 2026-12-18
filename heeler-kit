@@ -28,7 +28,8 @@
 # Exit codes: 0 done, 1 error, 3 waiting for you (sign in, start herdr, turn on Remote Login).
 # Env: HEELER_REF (plugin branch or commit, default `plugin`); for tests: HEELER_KIT_LABEL, HEELER_KIT_STATE,
 #      HEELER_KIT_LSOF_FILE, HEELER_KIT_SSH_ALLOWED, HEELER_KIT_PLUGIN_CFG (the plugin's config dir),
-#      HEELER_KIT_PLUGINS (herdr's plugins.json), HEELER_KIT_PLUGIN_TIP (the commit to treat as latest; empty = offline).
+#      HEELER_KIT_PLUGINS (herdr's plugins.json), HEELER_KIT_PLUGIN_TIP (the commit to treat as latest; empty = offline),
+#      HEELER_KIT_DAEMON_VERSION (the version to treat the running tailscaled as).
 
 # No pipefail on purpose: `cmd | grep -q` and `cmd | head -1` stop reading early, the writer gets
 # SIGPIPE, and pipefail would count that as a failure. Steps that matter are checked explicitly.
@@ -36,7 +37,7 @@ set -eu
 
 # Follows the release tags (vX.Y.Z): bump it in the commit you tag. test.sh fails when it is behind the newest
 # tag, or differs from a tag on the commit it tests.
-KIT_VERSION="1.0.8"
+KIT_VERSION="1.0.9"
 # The Heeler herdr plugin follows its `plugin` branch: the Heeler app reinstalls the plugin from that branch over SSH
 # when the Mac's copy is older than the app expects, so a pinned older commit would only be undone (2026-12-02).
 # HEELER_REF may name another branch or a full commit, for testing one.
@@ -84,6 +85,17 @@ ts_installed() { [ -x "$(ts_prefix)/bin/tailscaled" ]; }
 ts() { "$(ts_prefix)/bin/tailscale" --socket="$SOCK" "$@"; }
 ts_json() { ts status --json 2>/dev/null || echo '{}'; }
 backend() { ts_json | jq -r '.BackendState // "Stopped"'; }
+client_version() { "$(ts_prefix)/bin/tailscale" version 2>/dev/null | head -1; }
+running_version() { ts_json | jq -r '.Version // empty' | sed 's/-.*//'; }
+daemon_version() {
+  if [ -n "${HEELER_KIT_DAEMON_VERSION+set}" ]; then printf '%s\n' "$HEELER_KIT_DAEMON_VERSION"; else running_version; fi
+}
+# Empty when the running tailscaled is the installed one (or doesn't answer); else "<running> <installed>".
+stale_daemon() {
+  local have want
+  have=$(daemon_version); want=$(client_version)
+  if [ -n "$have" ] && [ -n "$want" ] && [ "$have" != "$want" ]; then printf '%s %s\n' "$have" "$want"; fi
+}
 
 sshd_on() { nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1; }
 agent_pid() { launchctl print "gui/$(id -u)/$LABEL" 2>/dev/null | awk '$1 == "pid" { print $3; exit }'; }
@@ -313,7 +325,20 @@ ensure_agent() {
   local i=0
   while [ ! -S "$SOCK" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   [ -S "$SOCK" ] || die "tailscaled didn't start; see $DAEMON_LOG"
+  restart_stale_daemon
   ok "LaunchAgent $LABEL running (pid $(agent_pid)); log $DAEMON_LOG"
+}
+
+# A `brew upgrade` replaces the binaries but leaves the old tailscaled running until it restarts.
+restart_stale_daemon() {
+  local stale want i=0
+  stale=$(stale_daemon)
+  [ -n "$stale" ] || return 0
+  want=${stale#* }
+  say "  tailscaled is running ${stale% *}, the installed one is $want: restarting it"
+  launchctl kickstart -k "gui/$(id -u)/$LABEL" || die "couldn't restart $LABEL"
+  while [ "$(running_version)" != "$want" ] && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+  [ "$(running_version)" = "$want" ] || die "tailscaled didn't come back on $want; see $DAEMON_LOG"
 }
 
 signed_in_line() { ok "signed in to the tailnet as $(ts_json | jq -r '.Self.HostName') ($(ts ip -4 2>/dev/null | head -1))"; }
@@ -456,7 +481,7 @@ cmd_install() {
 }
 
 cmd_status() {
-  local state pc
+  local state pc stale
   need_basics
   say "heeler-kit $KIT_VERSION"
   if sshd_on; then ok "Remote Login (SSH) on port 22; the Host's User in Heeler must be $(id -un)"; else bad "Remote Login is off"; fi
@@ -465,6 +490,10 @@ cmd_status() {
   if ts_installed; then ok "tailscale $("$(ts_prefix)/bin/tailscale" version | head -1)"; else todo "tailscale formula not installed"; fi
   if agent_loaded; then ok "LaunchAgent $LABEL (pid $(agent_pid))"; else todo "LaunchAgent $LABEL not loaded"; fi
   if [ -S "$SOCK" ]; then
+    stale=$(stale_daemon)
+    if [ -n "$stale" ]; then
+      todo "tailscaled is running ${stale% *}, the installed one is ${stale#* }: heeler-kit install restarts it"
+    fi
     state=$(backend)
     if [ "$state" = Running ]; then
       ts_json | jq -r '"  [ok]  tailnet \(.CurrentTailnet.Name // "?"): \(.Self.HostName) \(.TailscaleIPs[0] // "") online=\(.Self.Online)"'

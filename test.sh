@@ -36,6 +36,10 @@ t "status runs" "$KIT status"
 # 2026-11-21: a `grep && printf` loop ending made set -e stop status silently halfway. status must reach
 # its last section (the paired-device lines) on this Mac.
 t "status runs to the end" "$KIT status | grep -Eq 'Heeler paired|no phone registered'"
+if [ -S "$HOME/.local/share/heeler-tailscale/tailscaled.socket" ]; then
+  t "status flags a tailscaled older than the installed one" "HEELER_KIT_DAEMON_VERSION=0.0.1 $KIT status | grep -q 'tailscaled is running 0.0.1, the installed one is'"
+  t "status is quiet when they match" "! HEELER_KIT_DAEMON_VERSION=\"\$(\"\$(brew --prefix tailscale)/bin/tailscale\" version | head -1)\" $KIT status | grep -q 'tailscaled is running'"
+fi
 
 # Remote Login access, with the lookup replaced by HEELER_KIT_SSH_ALLOWED.
 me=$(id -un)
@@ -136,6 +140,11 @@ t "test LaunchAgent is running" "launchctl print gui/$(id -u)/$HEELER_KIT_LABEL"
 t "state dir is private (700)" "[ \"\$(stat -f %Lp '$HEELER_KIT_STATE')\" = 700 ]"
 # shellcheck disable=SC2034  # read inside t's condition string, which t evals
 out2=$($KIT install --hostname kittest-node 2>&1)
+pid_before=$(launchctl print "gui/$(id -u)/$HEELER_KIT_LABEL" | awk '$1 == "pid" { print $3; exit }')
+# shellcheck disable=SC2034  # read inside t's condition string, which t evals
+out3=$(HEELER_KIT_DAEMON_VERSION=0.0.1 $KIT install --hostname kittest-node 2>&1)
+pid_after=$(launchctl print "gui/$(id -u)/$HEELER_KIT_LABEL" | awk '$1 == "pid" { print $3; exit }')
+t "install restarts a tailscaled that isn't the installed version" "printf '%s' \"\$out3\" | grep -q 'tailscaled is running 0.0.1' && [ -n '$pid_after' ] && [ '$pid_before' != '$pid_after' ]"
 t "second run reuses the same link" "[ \"\$(printf '%s' \"\$out\" | grep -o 'https://login[^ ]*')\" = \"\$(printf '%s' \"\$out2\" | grep -o 'https://login[^ ]*')\" ]"
 $KIT uninstall --keep-plugin >/dev/null 2>&1
 t "uninstall removes the test LaunchAgent" "! launchctl print gui/$(id -u)/$HEELER_KIT_LABEL"
