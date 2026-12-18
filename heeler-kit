@@ -14,7 +14,7 @@
 #   status                     What is set up and running, and which paired devices are connected.
 #   policy                     The tailnet access policy to paste (SSH to this Mac only).
 #   pair [--force]             Show the pairing code in herdr, to scan with the Heeler app. When a phone
-#                              is already paired (registered with the plugin, or an SSH session open now)
+#                              is already paired (it gets Heeler notifications, or an SSH session is open now)
 #                              it says so instead; --force shows a code anyway, for another device.
 #                              The code carries only this Mac's tailnet address (written to the plugin's
 #                              pair.json), so the device joins Tailscale in Heeler before scanning.
@@ -132,8 +132,9 @@ plugin_line() {
 
 # ---------- paired-device detection ----------
 # Two signals, neither of which reads ~/.ssh:
-#   registered  phones the Heeler plugin keeps for notifications (devices[] in its notifications.json;
-#               only the count is read, never a token or key)
+#   registered  devices with Heeler notifications on for this Mac (devices[] in the plugin's notifications.json,
+#               which the app writes over SSH when notifications are turned on; pairing alone adds none, and the
+#               plugin drops tokens APNs rejects). Only the count is read, never a token or key.
 #   live        SSH sessions open now. A direct one shows as sshd's remote address. A tailnet one
 #               (userspace mode) reaches sshd as 127.0.0.1, dialed by tailscaled, so it is counted
 #               from tailscaled's side and named after the tailnet peers with recent traffic.
@@ -232,8 +233,8 @@ live_sessions() {
 paired_lines() { # prints status lines; returns 0 when a device is registered or connected
   local n live line found=1
   n=$(registered_count); live=$(live_sessions)
-  if [ "$n" -gt 0 ]; then ok "Heeler paired: $n device(s) registered for notifications (since $(registered_since))"; found=0
-  else todo "no phone registered with the Heeler plugin yet"; fi
+  if [ "$n" -gt 0 ]; then ok "Heeler notifications on: $n registration(s) (last change $(registered_since))"; found=0
+  else todo "no device gets Heeler notifications from this Mac (turn them on in the Heeler app; pairing works without)"; fi
   if [ -n "$live" ]; then
     printf '%s\n' "$live" | while IFS= read -r line; do ok "connected now from $line"; done
     found=0

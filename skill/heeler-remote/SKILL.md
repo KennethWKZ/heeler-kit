@@ -27,7 +27,7 @@ the parts only they can do, and confirm each one landed with `heeler-kit status`
 4. In Heeler, the person: Settings > Overlay Networks > Add Network > Tailscale, same account. Each phone or iPad
    joins on its own; done when `heeler-kit status` (or `tailscale status`) lists a new iOS peer. This comes before
    pairing: the code carries only the tailnet address.
-5. `heeler-kit pair`. On a Mac where a phone is already paired (registered with the plugin, or an SSH session
+5. `heeler-kit pair`. On a Mac where a phone is already paired (it gets Heeler notifications, or an SSH session
    open now) it says so and shows no code; that step is done. Otherwise it writes this Mac's tailnet address into
    the plugin's `pair.json` (the popup can't see it: userspace mode has no tailnet interface) and the code shows
    in their herdr window with only that address ticked; they scan it in the Heeler app. `--force` shows a code for
@@ -90,7 +90,7 @@ only, so check them with `herdr pane read`, not the transcript file.
 
 ## Phone can't connect
 
-Run `heeler-kit status` first: its last lines say whether a phone is registered and where open SSH sessions come
+Run `heeler-kit status` first: its last lines say whether any device has Heeler notifications on for this Mac (the app adds that over SSH when they're turned on; pairing doesn't) and where open SSH sessions come
 from (`local network`, `internet`, or `the tailnet`; a tailnet session reaches sshd as 127.0.0.1, so it never shows
 the phone's 100.x address). Then, by symptom:
 
@@ -102,7 +102,7 @@ the phone's 100.x address). Then, by symptom:
 - `authentication failed` in Heeler: first the Host's User, which must be the Mac's login name exactly (`status`
   prints it; on 2026-11-21 a wrong User was the whole cause). Then the key: it may be gone from
   `~/.ssh/authorized_keys` (rewritten by hand); `heeler-kit pair --force`, the person scans, pairing appends it.
-  A registered phone in `status` doesn't prove the key is still there.
+  Notifications on in `status` don't prove the key is still there.
 - Host key warning in Heeler: trust it only if the fingerprint matches this Mac; ask the person.
 
 ## Remove

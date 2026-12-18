@@ -35,7 +35,7 @@ fi
 t "status runs" "$KIT status"
 # 2026-11-21: a `grep && printf` loop ending made set -e stop status silently halfway. status must reach
 # its last section (the paired-device lines) on this Mac.
-t "status runs to the end" "$KIT status | grep -Eq 'Heeler paired|no phone registered'"
+t "status runs to the end" "$KIT status | grep -Eq 'Heeler notifications on|no device gets Heeler notifications'"
 if [ -S "$HOME/.local/share/heeler-tailscale/tailscaled.socket" ]; then
   t "status flags a tailscaled older than the installed one" "HEELER_KIT_DAEMON_VERSION=0.0.1 $KIT status | grep -q 'tailscaled is running 0.0.1, the installed one is'"
   t "status is quiet when they match" "! HEELER_KIT_DAEMON_VERSION=\"\$(\"\$(brew --prefix tailscale)/bin/tailscale\" version | head -1)\" $KIT status | grep -q 'tailscaled is running'"
@@ -98,9 +98,10 @@ printf 'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n' > "$lsof_sample"
 t "no sessions gives empty output" "[ -z \"\$(HEELER_KIT_LSOF_FILE='$lsof_sample' $KIT __live)\" ]"
 rm -f "$lsof_sample"
 
-# pair on a Mac with a registered phone: says so and opens no code (counted in the plugin's log).
+# pair on a paired Mac (notifications on, or an SSH session open now): says so and opens no code (counted in the
+# plugin's log).
 reg=$(jq '.devices // [] | length' "$HOME/.config/herdr/plugins/config/heeler/notifications.json" 2>/dev/null || echo 0)
-if [ "${reg:-0}" -gt 0 ]; then
+if [ "${reg:-0}" -gt 0 ] || [ -n "$($KIT __live 2>/dev/null)" ]; then
   pairs() { herdr plugin log list --plugin heeler --limit 50 2>/dev/null | jq '[.. | objects | select(.action_id? == "pair")] | length'; }
   before=$(pairs)
   # shellcheck disable=SC2034  # read inside t's condition string, which t evals
@@ -110,7 +111,7 @@ if [ "${reg:-0}" -gt 0 ]; then
   t "pair on a paired Mac says so" "printf '%s' \"\$pair_out\" | grep -q 'Already paired'"
   t "pair on a paired Mac opens no code" "[ '$before' = '$after' ]"
 else
-  echo "skip pair tests: no phone registered on this Mac"
+  echo "skip pair tests: no Heeler notifications and no SSH session on this Mac"
 fi
 
 # pair.json: the tailnet address goes first, everything else in the file stays (temp config dir, never the live one).
